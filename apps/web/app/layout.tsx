@@ -17,8 +17,14 @@ const jbmono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "vimeo(copy)",
-  description: "Upload, transcode, and stream video.",
+  metadataBase: new URL(
+    process.env.VERCEL_PROJECT_PRODUCTION_URL
+      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+      : "http://localhost:3000"
+  ),
+  title: { default: "vimeo(copy)", template: "%s · vimeo(copy)" },
+  description:
+    "A Vimeo-style video platform: resumable uploads, FFmpeg transcoding and adaptive HLS playback.",
 };
 
 export default function RootLayout({

@@ -1,15 +1,13 @@
 import { prisma } from "@vp/db";
-import { getCurrentUser } from "@/lib/auth";
-import { signStreamToken } from "@/lib/stream-token";
+import { displayName, getCurrentUser } from "@/lib/auth";
+import { streamUrl } from "@/lib/stream-token";
 import LoopHeader from "@/components/loop-header";
+import SiteFooter from "@/components/site-footer";
 import VideoCard, { type CardVideo } from "@/components/video-card";
-import { formatCompact, formatDuration, formatRelativeTime } from "@/lib/format";
+import { formatDuration, formatRelativeTime, formatViews } from "@/lib/format";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-const streamUrl = (key: string, videoId: string) =>
-  `/api/stream/${key.split("/").map(encodeURIComponent).join("/")}?t=${signStreamToken(videoId)}`;
 
 export default async function HomePage({
   searchParams,
@@ -17,46 +15,61 @@ export default async function HomePage({
   searchParams: { q?: string };
 }) {
   const user = await getCurrentUser();
-  const q = (searchParams.q ?? "").trim().toLowerCase();
+  const q = (searchParams.q ?? "").trim().slice(0, 100);
 
   // The feed = ready videos that are public OR owned by the viewer.
   const rows = await prisma.video.findMany({
     where: {
       status: "READY",
-      OR: [{ privacy: "PUBLIC" }, { ownerId: user.id }],
+      AND: [
+        { OR: [{ privacy: "PUBLIC" }, ...(user ? [{ ownerId: user.id }] : [])] },
+        q
+          ? {
+              OR: [
+                { title: { contains: q, mode: "insensitive" } },
+                { owner: { name: { contains: q, mode: "insensitive" } } },
+              ],
+            }
+          : {},
+      ],
     },
     orderBy: { createdAt: "desc" },
-    include: { owner: { select: { name: true, email: true } } },
+    take: 60,
+    include: { owner: { select: { name: true } } },
   });
 
-  const videos: CardVideo[] = rows
-    .map((v) => {
-      const channel = v.owner.name ?? v.owner.email;
-      return {
-        id: v.id,
-        channel,
-        card: {
-          href: `/watch/${v.id}`,
-          title: v.title,
-          channel,
-          thumbnailUrl: v.thumbnailKey ? streamUrl(v.thumbnailKey, v.id) : null,
-          durationLabel: v.durationSeconds ? formatDuration(v.durationSeconds) : undefined,
-          viewsLabel: `${formatCompact(v.viewCount)} views`,
-          timeAgo: formatRelativeTime(v.createdAt.toISOString()),
-          seed: v.id,
-        } satisfies CardVideo,
-      };
-    })
-    .filter((x) =>
-      !q ? true : x.card.title.toLowerCase().includes(q) || x.channel.toLowerCase().includes(q)
-    )
-    .map((x) => x.card);
+  const videos: CardVideo[] = rows.map((v) => ({
+    href: `/watch/${v.id}`,
+    title: v.title,
+    channel: displayName(v.owner),
+    thumbnailUrl: v.thumbnailKey ? streamUrl(v.thumbnailKey, v.id) : null,
+    durationLabel: v.durationSeconds ? formatDuration(v.durationSeconds) : undefined,
+    viewsLabel: formatViews(v.viewCount),
+    timeAgo: formatRelativeTime(v.createdAt.toISOString()),
+    seed: v.id,
+  }));
 
   return (
     <div className="flex min-h-screen flex-col">
-      <LoopHeader userLabel={user.name ?? user.email} />
+      <LoopHeader userLabel={user && displayName(user)} />
 
       <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 sm:px-8">
+        {!user && !q && (
+          <div className="mb-8 max-w-[62ch] pt-2">
+            <h1 className="text-[26px] font-extrabold leading-tight tracking-tight">
+              Video hosting, built from the upload up
+            </h1>
+            <p className="mt-2 text-[15px] leading-relaxed text-ink2">
+              Uploads go straight to storage in chunks, an FFmpeg worker turns them into 360p to 1080p
+              streams, and the player switches quality to match your connection.
+            </p>
+          </div>
+        )}
+        {q && (
+          <h1 className="mb-5 text-lg font-bold">
+            Results for “{q}”
+          </h1>
+        )}
         {videos.length > 0 ? (
           <div className="grid grid-cols-1 gap-x-5 gap-y-7 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {videos.map((v) => (
@@ -79,6 +92,7 @@ export default async function HomePage({
           </div>
         )}
       </main>
+      <SiteFooter />
     </div>
   );
 }

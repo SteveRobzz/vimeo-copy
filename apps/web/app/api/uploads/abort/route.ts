@@ -1,30 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@vp/db";
 import { abortMultipartUpload } from "@vp/core/storage";
+import { activeUpload } from "@/lib/request";
 
 export const runtime = "nodejs";
 
-// Best-effort cleanup when the user cancels or the upload fails. Aborting the
-// multipart upload releases the partial bytes MinIO/R2 is holding.
+// Cleanup when the user cancels: release the partial bytes that storage is
+// holding, and drop the row so Studio doesn't fill up with abandoned uploads.
 export async function POST(req: NextRequest) {
-  const { videoId, key, uploadId } = await req.json();
+  const { videoId, key, uploadId } = await req.json().catch(() => ({}));
+  const video = await activeUpload(videoId, key);
+  if (!video) return NextResponse.json({ error: "not found" }, { status: 404 });
 
-  if (key && uploadId) {
-    try {
-      await abortMultipartUpload(key, uploadId);
-    } catch {
-      // upload may not exist; ignore
-    }
-  }
-
-  if (videoId) {
-    await prisma.video
-      .update({
-        where: { id: videoId },
-        data: { status: "ERROR", errorMessage: "Upload aborted" },
-      })
-      .catch(() => {});
-  }
-
+  if (uploadId) await abortMultipartUpload(video.sourceObjectKey, uploadId).catch(() => {});
+  await prisma.video.delete({ where: { id: video.id } }).catch(() => {});
   return NextResponse.json({ ok: true });
 }

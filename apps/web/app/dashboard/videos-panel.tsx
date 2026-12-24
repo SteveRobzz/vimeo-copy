@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import Icon from "@/components/icons";
+import { PrivacyBadge } from "@/components/privacy";
 import {
   formatBytes,
   formatCompact,
@@ -79,7 +81,8 @@ export default function VideosPanel({ videos: initial }: { videos: DashVideo[] }
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search…"
+            placeholder="Search your videos"
+            aria-label="Search your videos"
             className="w-40 rounded-lg border border-line2 bg-panel px-3 py-1.5 text-sm outline-none focus:border-accent"
           />
           <Select value={status} onChange={setStatus} label="Status">
@@ -105,7 +108,7 @@ export default function VideosPanel({ videos: initial }: { videos: DashVideo[] }
       </div>
 
       {/* Column header */}
-      <div className="hidden grid-cols-[1fr_120px_110px_90px_110px_40px] gap-3 px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-ink3 md:grid">
+      <div className="hidden grid-cols-[1fr_120px_110px_90px_110px_40px] gap-3 px-4 py-2 text-xs font-semibold text-ink3 md:grid">
         <span>Video</span>
         <span>Status</span>
         <span>Privacy</span>
@@ -145,8 +148,8 @@ export default function VideosPanel({ videos: initial }: { videos: DashVideo[] }
 function Row({ v, onEdit, onDelete }: { v: DashVideo; onEdit: () => void; onDelete: () => void }) {
   const meta = [
     v.durationSeconds ? formatDuration(v.durationSeconds) : null,
-    v.width && v.height ? `${v.height}p` : null,
-    v.renditionCount ? `${v.renditionCount} renditions` : null,
+    v.width && v.height ? `${Math.min(v.width, v.height)}p` : null,
+    v.renditionCount ? `${v.renditionCount} ${v.renditionCount === 1 ? "quality" : "qualities"}` : null,
     v.storageBytes ? formatBytes(v.storageBytes) : null,
   ]
     .filter(Boolean)
@@ -160,7 +163,7 @@ function Row({ v, onEdit, onDelete }: { v: DashVideo; onEdit: () => void; onDele
             // eslint-disable-next-line @next/next/no-img-element
             <img src={v.thumbnailUrl} alt="" className="h-full w-full object-cover" />
           ) : (
-            <div className="grid h-full place-items-center text-ink3">▶</div>
+            <div className="grid h-full place-items-center text-ink3"><Icon name="film" size={20} /></div>
           )}
           {v.durationSeconds ? (
             <span className="absolute bottom-1 right-1 rounded bg-black/70 px-1 font-mono text-[10px] text-white">
@@ -218,7 +221,7 @@ function RowMenu({ v, onEdit, onDelete }: { v: DashVideo; onEdit: () => void; on
         aria-label="Video actions"
         className="grid h-8 w-8 place-items-center rounded-lg text-ink3 transition hover:bg-panel hover:text-ink"
       >
-        ⋯
+        <Icon name="more" size={18} />
       </button>
       {open && (
         <div className="absolute right-0 z-20 mt-1 w-40 overflow-hidden rounded-lg border border-line bg-white py-1 shadow-pop">
@@ -361,8 +364,8 @@ function DeleteDialog({
     <Overlay onClose={onClose}>
       <h3 className="text-lg font-bold">Delete video?</h3>
       <p className="mt-2 text-sm text-ink2">
-        <span className="font-semibold text-ink">{video.title}</span> and all its renditions,
-        captions, and analytics will be permanently removed. This can’t be undone.
+        <span className="font-semibold text-ink">{video.title}</span> and its captions and
+        view history will be permanently removed. This can’t be undone.
       </p>
       {error && <p className="mt-3 text-xs text-danger">{error}</p>}
       <div className="mt-5 flex justify-end gap-2">
@@ -409,20 +412,6 @@ function StatusBadge({ status }: { status: DashVideo["status"] }) {
   return (
     <span className={`inline-flex items-center gap-1.5 text-xs font-semibold ${map.c}`}>
       <span className={`h-1.5 w-1.5 rounded-full ${map.d}`} />
-      {map.t}
-    </span>
-  );
-}
-
-function PrivacyBadge({ privacy }: { privacy: DashVideo["privacy"] }) {
-  const map = {
-    PUBLIC: { t: "Public", i: "🌐" },
-    UNLISTED: { t: "Unlisted", i: "🔗" },
-    PRIVATE: { t: "Private", i: "🔒" },
-  }[privacy];
-  return (
-    <span className="inline-flex items-center gap-1.5 text-xs text-ink2">
-      <span className="text-[10px]">{map.i}</span>
       {map.t}
     </span>
   );

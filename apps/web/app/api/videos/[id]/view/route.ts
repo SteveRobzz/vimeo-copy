@@ -1,16 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createHash } from "node:crypto";
 import { prisma } from "@vp/db";
+import { getCurrentUser } from "@/lib/auth";
+import { clientIp } from "@/lib/request";
 
 export const runtime = "nodejs";
 
 // Hash the IP so we can dedup views without ever storing a raw address.
 function hashIp(req: NextRequest): string {
-  const ip =
-    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    req.headers.get("x-real-ip") ||
-    "unknown";
-  return createHash("sha256").update(`vp-view:${ip}`).digest("hex").slice(0, 32);
+  return createHash("sha256").update(`vp-view:${clientIp(req)}`).digest("hex").slice(0, 32);
 }
 
 const DEDUP_WINDOW_MS = 30 * 60 * 1000; // one view per viewer per 30 min
@@ -27,22 +25,29 @@ export async function POST(
 ) {
   const body = await req.json().catch(() => ({}));
 
-  // Beacon update path: extend an existing view's watch time.
-  if (body?.viewId && typeof body.watchedSeconds === "number") {
+  const video = await prisma.video.findUnique({
+    where: { id: params.id },
+    select: { id: true, privacy: true, ownerId: true, durationSeconds: true },
+  });
+  if (!video) return NextResponse.json({ error: "not found" }, { status: 404 });
+  if (video.privacy === "PRIVATE" && (await getCurrentUser())?.id !== video.ownerId) {
+    return NextResponse.json({ error: "not found" }, { status: 404 });
+  }
+
+  // Beacon update path: extend an existing view's watch time. It only ever goes
+  // up, can't exceed the video's length, and must belong to this video.
+  if (body?.viewId && Number.isFinite(body.watchedSeconds)) {
+    const watched = Math.round(
+      Math.min(Math.max(0, body.watchedSeconds), video.durationSeconds ?? Infinity)
+    );
     await prisma.view
-      .update({
-        where: { id: String(body.viewId) },
-        data: { watchedSeconds: Math.max(0, Math.round(body.watchedSeconds)) },
+      .updateMany({
+        where: { id: String(body.viewId), videoId: video.id, watchedSeconds: { lt: watched } },
+        data: { watchedSeconds: watched },
       })
       .catch(() => {});
     return NextResponse.json({ ok: true });
   }
-
-  const video = await prisma.video.findUnique({
-    where: { id: params.id },
-    select: { id: true },
-  });
-  if (!video) return NextResponse.json({ error: "not found" }, { status: 404 });
 
   const ipHash = hashIp(req);
 

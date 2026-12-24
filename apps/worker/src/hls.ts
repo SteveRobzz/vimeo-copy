@@ -1,3 +1,5 @@
+import { QUALITY_LADDER, type LadderRung } from "@vp/core";
+
 export interface VariantInfo {
   label: string;
   width: number;
@@ -20,12 +22,28 @@ export function buildMasterPlaylist(variants: VariantInfo[]): string {
   return lines.join("\n") + "\n";
 }
 
-/** Even-numbered width for a target height, preserving the source aspect ratio. */
-export function scaledWidth(
-  sourceWidth: number,
-  sourceHeight: number,
-  targetHeight: number
-): number {
-  const w = Math.round((sourceWidth * targetHeight) / sourceHeight);
-  return w % 2 === 0 ? w : w + 1;
+const even = (n: number) => 2 * Math.round(n / 2); // x264 needs even dimensions
+
+/**
+ * Ladder rungs for a source. "720p" means the SHORT side is 720, so a portrait
+ * phone video gets 720x1280 rather than a tiny 405x720. Never upscales, but always
+ * returns at least one rung for sources smaller than the lowest one.
+ */
+export function selectRungs(width: number, height: number): LadderRung[] {
+  const shortSide = Math.min(width, height);
+  const fit = QUALITY_LADDER.filter((r) => r.height <= shortSide);
+  if (fit.length > 0) return fit;
+  const size = Math.max(2, shortSide - (shortSide % 2)); // round down: never upscale
+  return [{ ...QUALITY_LADDER[0], height: size, label: `${size}p` }];
+}
+
+/** Output size for a rung, keeping the source's shape. */
+export function rungSize(
+  width: number,
+  height: number,
+  rung: LadderRung
+): { width: number; height: number } {
+  return width >= height
+    ? { width: even((width * rung.height) / height), height: rung.height }
+    : { width: rung.height, height: even((height * rung.height) / width) };
 }

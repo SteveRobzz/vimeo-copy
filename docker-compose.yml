@@ -1,6 +1,5 @@
-# Local dev dependencies only (Postgres + Redis + MinIO).
-# Prod uses Railway-managed Postgres/Redis + Cloudflare R2; this mirrors them locally.
-# MinIO is S3-compatible, so the exact same storage code runs locally and against R2.
+# Local dev dependencies only (Postgres + Redis + S3-compatible storage).
+# Prod uses Supabase (Postgres + Storage) and Upstash Redis; this mirrors them.
 services:
   postgres:
     image: postgres:16-alpine
@@ -22,35 +21,26 @@ services:
     volumes:
       - vp_redisdata:/data
 
-  minio:
-    image: minio/minio:latest
+  # S3-compatible object storage. versitygw serves a plain folder over the S3 API,
+  # so the same storage code runs here, on Supabase Storage and on Cloudflare R2.
+  # (The minio/minio image this used to run is no longer published.)
+  storage:
+    image: versity/versitygw:v1.12.0
     restart: unless-stopped
-    command: server /data --console-address ":9001"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - mkdir -p /data/vp-media && exec versitygw --port :9000 posix /data
     environment:
-      MINIO_ROOT_USER: minio
-      MINIO_ROOT_PASSWORD: minio12345
-      # Allow browser (localhost:3000) to PUT chunks straight to MinIO via presigned URLs.
-      MINIO_API_CORS_ALLOW_ORIGIN: "*"
+      ROOT_ACCESS_KEY_ID: vp-local
+      ROOT_SECRET_ACCESS_KEY: vp-local-secret
+      # Allow the browser (localhost:3000) to PUT chunks straight to storage.
+      VGW_CORS_ALLOW_ORIGIN: "*"
     ports:
-      - "9000:9000" # S3 API
-      - "9001:9001" # web console (http://localhost:9001, minio/minio12345)
+      - "9000:9000"
     volumes:
-      - vp_miniodata:/data
-
-  # One-shot: create the media bucket, then exit.
-  minio-setup:
-    image: minio/mc:latest
-    depends_on:
-      - minio
-    entrypoint: >
-      /bin/sh -c "
-      until mc alias set local http://minio:9000 minio minio12345; do echo 'waiting for minio...'; sleep 1; done;
-      mc mb --ignore-existing local/vp-media;
-      echo 'bucket vp-media ready';
-      exit 0;
-      "
+      - vp_storagedata:/data
 
 volumes:
   vp_pgdata:
   vp_redisdata:
-  vp_miniodata:
+  vp_storagedata:

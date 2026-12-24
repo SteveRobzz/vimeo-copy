@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@vp/db";
+import { getCurrentUser } from "@/lib/auth";
 
 export const runtime = "nodejs";
 
@@ -13,6 +14,8 @@ export async function GET(
     where: { id: params.id },
     select: {
       id: true,
+      ownerId: true,
+      privacy: true,
       title: true,
       status: true,
       errorMessage: true,
@@ -31,5 +34,10 @@ export async function GET(
     return NextResponse.json({ error: "not found" }, { status: 404 });
   }
 
-  return NextResponse.json(video);
+  const { ownerId, privacy, ...status } = video;
+  if (privacy === "PRIVATE" && (await getCurrentUser())?.id !== ownerId) {
+    return NextResponse.json({ error: "not found" }, { status: 404 });
+  }
+
+  return NextResponse.json(status);
 }
