@@ -9,7 +9,9 @@
     ".": "./src/index.ts",
     "./env": "./src/env.ts",
     "./storage": "./src/storage.ts",
-    "./queue": "./src/queue.ts"
+    "./queue": "./src/queue.ts",
+    "./password": "./src/password.ts",
+    "./rate-limit": "./src/rate-limit.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.637.0",

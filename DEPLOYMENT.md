@@ -1,4 +1,4 @@
-# Deployment (Step 8)
+# Deployment
 
 Deploys **vimeo(copy)** on a **fully card-free** stack:
 
@@ -9,9 +9,12 @@ Deploys **vimeo(copy)** on a **fully card-free** stack:
 | Redis (BullMQ queue) | **Upstash** | No |
 | Transcode worker (FFmpeg) | **Azure for Students** ($100 credit) | No |
 
-> **Demo posture:** no real auth yet — every visitor acts as the single
-> `dev@local.test` user (can upload/delete/view Studio). Captions (Whisper) are
-> **off in prod** (`ENABLE_CAPTIONS=false`); the worker image is Node + FFmpeg only.
+> **Captions** (Whisper) are off in production (`ENABLE_CAPTIONS=false`): the worker
+> image is Node + FFmpeg only.
+>
+> **Free Supabase projects pause after a period without use.** Every page then shows
+> "This page couldn't load". Open the project in the Supabase dashboard and
+> press **Restore**. `/api/health` reports whether the database is reachable.
 
 Do the phases in order — each produces secrets the next one needs.
 
@@ -62,7 +65,12 @@ DATABASE_URL="<supabase pooler url>" DIRECT_URL="<supabase direct url>" pnpm db:
 ```
 
 Prisma uses `DIRECT_URL` for the migration (the pooler can't run DDL). No seed
-needed — the app upserts `dev@local.test` on first request.
+needed: sign up on the site. Videos uploaded before accounts existed belong to
+`dev@local.test`; to take them over, run this with the production `DATABASE_URL`:
+
+```bash
+pnpm set-password dev@local.test "<new password>" "<channel name>"
+```
 
 ---
 
@@ -88,6 +96,9 @@ Phase 1's table **plus** `WORKER_CONCURRENCY=1`, `FFMPEG_PRESET=veryfast`,
 2. **Root Directory → `apps/web`** (keep "Include files outside root directory" ON — it's a pnpm workspace).
 3. Framework **Next.js** (auto); default build/install (`prisma generate` runs via `@vp/db` postinstall).
 4. **Environment Variables:** every row from Phase 1's table (`DATABASE_URL`, `DIRECT_URL`, `REDIS_URL`, all `S3_*`, `STREAM_SIGNING_SECRET`).
+   `STREAM_SIGNING_SECRET` is required: it signs sign-in sessions as well as streams, and the
+   app refuses to run without it. `MAX_UPLOAD_MB` is optional (default 50, the most that
+   Supabase's free plan accepts).
 5. Deploy; note the domain, e.g. `vimeo-copy-xxxx.vercel.app`.
 
 ---
@@ -109,10 +120,8 @@ On the real Vercel URL: upload a short clip → the **Azure worker logs** show
 ---
 
 ## Known follow-ups (not blocking)
-- **Auth:** single shared dev user — add login before real use.
+- **Accounts:** no email verification or password reset yet.
 - **Streaming/CDN:** segments stream through the Vercel `/api/stream` proxy;
   front storage with a CDN when traffic grows.
 - **Azure credit is finite** (~12 months): if it runs low, move the worker to your
   own laptop (`pnpm dev:worker` against the same cloud DB/Redis/storage) — free forever.
-- **iOS Safari:** native-HLS path won't carry tokens to segments → private playback
-  there needs signed cookies (noted in Step 7).

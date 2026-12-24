@@ -4,11 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import Uppy, { type UppyFile } from "@uppy/core";
 import Dashboard from "@uppy/dashboard";
 import AwsS3 from "@uppy/aws-s3";
+import Icon from "@/components/icons";
+import { PRIVACY, type Privacy } from "@/components/privacy";
+import { formatDuration } from "@/lib/format";
 import "@uppy/core/dist/style.min.css";
 import "@uppy/dashboard/dist/style.min.css";
 
 type Status = "QUEUED" | "PROCESSING" | "READY" | "ERROR" | "UPLOADING";
-type Privacy = "PUBLIC" | "UNLISTED" | "PRIVATE";
 
 type VideoStatus = {
   id: string;
@@ -22,25 +24,22 @@ type VideoStatus = {
   renditions: { label: string; height: number; bitrateKbps: number }[];
 };
 
-const VISIBILITY: { value: Privacy; label: string; icon: string; desc: string }[] = [
-  { value: "PUBLIC", label: "Public", icon: "🌐", desc: "Anyone can find and watch." },
-  { value: "UNLISTED", label: "Unlisted", icon: "🔗", desc: "Only people with the link." },
-  { value: "PRIVATE", label: "Private", icon: "🔒", desc: "Only you can watch." },
-];
-
 async function postJson(url: string, body: unknown) {
   const res = await fetch(url, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (!res.ok) throw new Error(`${url} failed: ${res.status}`);
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new Error(data?.error ?? "The upload was interrupted. Try again.");
+  }
   return res.json();
 }
 
 const TERMINAL: Status[] = ["READY", "ERROR"];
 
-export default function UploadClient() {
+export default function UploadClient({ maxMb }: { maxMb: number }) {
   const mountRef = useRef<HTMLDivElement>(null);
   const uppyRef = useRef<Uppy | null>(null);
   const [videos, setVideos] = useState<Record<string, VideoStatus>>({});
@@ -57,8 +56,15 @@ export default function UploadClient() {
 
     const u = new Uppy({
       autoProceed: false,
-      restrictions: { maxNumberOfFiles: 5, allowedFileTypes: ["video/*"] },
+      restrictions: {
+        maxNumberOfFiles: 5,
+        maxFileSize: maxMb * 1024 * 1024,
+        allowedFileTypes: ["video/*"],
+      },
     });
+
+    // The file passed to these callbacks can predate setFileMeta, so look it up.
+    const videoIdOf = (file: { id: string }) => u.getFile(file.id)?.meta.videoId;
 
     u.use(AwsS3, {
       shouldUseMultipart: true,
@@ -66,26 +72,27 @@ export default function UploadClient() {
         const { videoId, key, uploadId } = await postJson("/api/uploads/create", {
           filename: file.name,
           contentType: file.type,
-          title: file.name,
+          title: file.name?.replace(/\.[^.]+$/, ""), // drop the extension
+          size: file.size,
           privacy: privacyRef.current,
         });
         u.setFileMeta(file.id, { videoId });
         return { uploadId, key };
       },
-      async signPart(_file, { uploadId, key, partNumber }) {
-        const { url } = await postJson("/api/uploads/sign-part", { uploadId, key, partNumber });
+      async signPart(file, { uploadId, key, partNumber }) {
+        const { url } = await postJson("/api/uploads/sign-part", { videoId: videoIdOf(file), uploadId, key, partNumber });
         return { url };
       },
-      async listParts(_file, { uploadId, key }) {
-        const { parts } = await postJson("/api/uploads/list-parts", { uploadId, key });
+      async listParts(file, { uploadId, key }) {
+        const { parts } = await postJson("/api/uploads/list-parts", { videoId: videoIdOf(file), uploadId, key });
         return parts;
       },
       async completeMultipartUpload(file, { uploadId, key, parts }) {
-        await postJson("/api/uploads/complete", { videoId: file.meta.videoId, uploadId, key, parts });
+        await postJson("/api/uploads/complete", { videoId: videoIdOf(file), uploadId, key, parts });
         return {};
       },
       async abortMultipartUpload(file, { uploadId, key }) {
-        await postJson("/api/uploads/abort", { videoId: file.meta.videoId, uploadId, key });
+        await postJson("/api/uploads/abort", { videoId: videoIdOf(file), uploadId, key });
       },
     });
 
@@ -94,7 +101,7 @@ export default function UploadClient() {
       inline: true,
       height: 320,
       proudlyDisplayPoweredByUppy: false,
-      note: "Video files only — chunked, resumable upload straight to storage.",
+      note: `Video files up to ${maxMb} MB`,
     });
 
     u.on("complete", (result) => {
@@ -152,8 +159,8 @@ export default function UploadClient() {
     <div className="mx-auto w-full max-w-[720px] px-4 py-12 sm:px-8">
       <h1 className="text-2xl font-extrabold tracking-tight">Upload a video</h1>
       <p className="mt-1.5 text-sm text-ink3">
-        Bytes stream straight to storage in resumable chunks. On completion a transcode job
-        (FFmpeg → HLS → captions) runs automatically.
+        Your file uploads in chunks, so a dropped connection picks up where it left off. Then it’s
+        converted to every quality up to its original size.
       </p>
 
       {/* Visibility */}
@@ -163,24 +170,27 @@ export default function UploadClient() {
           <span className="text-[11px] text-ink3">Change anytime in Studio</span>
         </div>
         <div className="grid gap-2 sm:grid-cols-3">
-          {VISIBILITY.map((o) => (
+          {(Object.keys(PRIVACY) as Privacy[]).map((value) => {
+            const o = PRIVACY[value];
+            return (
             <button
-              key={o.value}
+              key={value}
               type="button"
-              onClick={() => setPrivacy(o.value)}
-              aria-pressed={privacy === o.value}
+              onClick={() => setPrivacy(value)}
+              aria-pressed={privacy === value}
               className={`flex flex-col items-start gap-1 rounded-xl border px-3 py-2.5 text-left transition ${
-                privacy === o.value
+                privacy === value
                   ? "border-accent bg-accent-soft/40"
                   : "border-line2 bg-panel2 hover:border-ink3"
               }`}
             >
               <span className="flex items-center gap-2 text-sm font-bold">
-                <span aria-hidden>{o.icon}</span> {o.label}
+                <Icon name={o.icon} /> {o.label}
               </span>
-              <span className="text-[11px] leading-snug text-ink3">{o.desc}</span>
+              <span className="text-xs leading-snug text-ink3">{o.desc}</span>
             </button>
-          ))}
+            );
+          })}
         </div>
       </div>
 
@@ -192,7 +202,7 @@ export default function UploadClient() {
       {/* Live pipeline */}
       {tracked.length > 0 && (
         <section className="mt-8">
-          <h2 className="mb-3 text-sm font-bold">Transcode pipeline</h2>
+          <h2 className="mb-3 text-sm font-bold">Processing</h2>
           <div className="flex flex-col gap-3">
             {tracked.map((v) => (
               <PipelineCard key={v.id} v={v} />
@@ -208,7 +218,7 @@ export default function UploadClient() {
 
 const STEPS: { key: Status; label: string }[] = [
   { key: "QUEUED", label: "Queued" },
-  { key: "PROCESSING", label: "Transcoding" },
+  { key: "PROCESSING", label: "Converting" },
   { key: "READY", label: "Ready" },
 ];
 
@@ -233,7 +243,6 @@ function PipelineCard({ v }: { v: VideoStatus }) {
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="truncate font-bold">{v.title}</p>
-          <code className="font-mono text-[11px] text-ink3">{v.id}</code>
         </div>
         <StatusBadge status={v.status} />
       </div>
@@ -251,7 +260,7 @@ function PipelineCard({ v }: { v: VideoStatus }) {
                       reached ? "bg-accent text-white" : "bg-panel text-ink3"
                     } ${current ? "animate-pulse" : ""}`}
                   >
-                    {i < active || isReady ? "✓" : i + 1}
+                    {i < active || isReady ? <Icon name="check" size={13} /> : i + 1}
                   </span>
                   <span className={`text-xs ${reached ? "text-ink" : "text-ink3"}`}>{s.label}</span>
                 </div>
@@ -278,7 +287,7 @@ function PipelineCard({ v }: { v: VideoStatus }) {
 
       {isReady && (
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          {v.durationSeconds != null && <Meta label={fmtDuration(v.durationSeconds)} />}
+          {v.durationSeconds != null && <Meta label={formatDuration(v.durationSeconds)} />}
           {v.sourceWidth && v.sourceHeight && <Meta label={`${v.sourceWidth}×${v.sourceHeight}`} />}
           {v.renditions.map((r) => (
             <span
@@ -292,7 +301,7 @@ function PipelineCard({ v }: { v: VideoStatus }) {
             href={`/watch/${v.id}`}
             className="ml-auto inline-flex items-center gap-1 rounded-md bg-accent px-3 py-1.5 text-xs font-bold text-white transition hover:bg-accent-hover"
           >
-            Watch →
+            Watch
           </a>
         </div>
       )}
@@ -304,7 +313,7 @@ function StatusBadge({ status }: { status: Status }) {
   const map: Record<Status, { text: string; cls: string }> = {
     UPLOADING: { text: "Uploading", cls: "bg-panel text-ink2" },
     QUEUED: { text: "Queued", cls: "bg-accent-soft/50 text-[oklch(0.3_0.08_264)]" },
-    PROCESSING: { text: "Transcoding", cls: "bg-accent-soft/60 text-[oklch(0.3_0.08_264)]" },
+    PROCESSING: { text: "Converting", cls: "bg-accent-soft/60 text-[oklch(0.3_0.08_264)]" },
     READY: { text: "Ready", cls: "bg-[oklch(0.92_0.06_150)] text-[oklch(0.35_0.1_150)]" },
     ERROR: { text: "Failed", cls: "bg-[oklch(0.94_0.05_25)] text-danger" },
   };
@@ -316,10 +325,4 @@ function StatusBadge({ status }: { status: Status }) {
 
 function Meta({ label }: { label: string }) {
   return <span className="rounded-md bg-panel px-2 py-1 text-[11px] text-ink2">{label}</span>;
-}
-
-function fmtDuration(s: number): string {
-  const m = Math.floor(s / 60);
-  const sec = Math.round(s % 60);
-  return `${m}:${sec.toString().padStart(2, "0")}`;
 }

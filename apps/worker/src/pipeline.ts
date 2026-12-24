@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { pipeline } from "node:stream/promises";
 
 import { prisma } from "@vp/db";
-import { QUALITY_LADDER, type TranscodeJobData, type LadderRung } from "@vp/core";
+import { type TranscodeJobData } from "@vp/core";
 import {
   getObjectStream,
   putObject,
@@ -16,7 +16,6 @@ import {
   captionKey,
 } from "@vp/core/storage";
 
-import { config } from "./config";
 import { jobLogger } from "./logger";
 import {
   probe,
@@ -24,7 +23,7 @@ import {
   thumbnail as makeThumbnail,
   extractAudio,
 } from "./ffmpeg";
-import { buildMasterPlaylist, scaledWidth, type VariantInfo } from "./hls";
+import { buildMasterPlaylist, rungSize, selectRungs, type VariantInfo } from "./hls";
 import { generateCaptions } from "./captions";
 
 const CT = {
@@ -33,15 +32,6 @@ const CT = {
   jpg: "image/jpeg",
   vtt: "text/vtt",
 } as const;
-
-/** Pick the ladder rungs to render: never upscale past the source height, but
- *  always emit at least one rung (source height itself if it's below 360p). */
-function selectRungs(sourceHeight: number): LadderRung[] {
-  const fit = QUALITY_LADDER.filter((r) => r.height <= sourceHeight);
-  if (fit.length > 0) return fit;
-  const evenH = sourceHeight % 2 === 0 ? sourceHeight : sourceHeight - 1;
-  return [{ ...QUALITY_LADDER[0], height: evenH, label: `${evenH}p` }];
-}
 
 export async function runTranscode(data: TranscodeJobData): Promise<void> {
   const { videoId, sourceObjectKey } = data;
@@ -75,7 +65,7 @@ export async function runTranscode(data: TranscodeJobData): Promise<void> {
     });
 
     // 3) Transcode each ladder rung to an HLS variant and upload it.
-    const rungs = selectRungs(meta.height);
+    const rungs = selectRungs(meta.width, meta.height);
     log.info("quality ladder", { rungs: rungs.map((r) => r.label) });
     const variants: VariantInfo[] = [];
 
@@ -83,9 +73,8 @@ export async function runTranscode(data: TranscodeJobData): Promise<void> {
       const outDir = join(work, rung.label);
       await mkdir(outDir, { recursive: true });
       log.info("transcoding rung", { label: rung.label });
-      await transcodeRung(sourcePath, outDir, rung, meta.hasAudio);
-
-      const width = scaledWidth(meta.width, meta.height, rung.height);
+      const { width, height } = rungSize(meta.width, meta.height, rung);
+      await transcodeRung(sourcePath, outDir, rung, { width, height }, meta.hasAudio);
       const bitrateKbps = rung.videoBitrateKbps + rung.audioBitrateKbps;
 
       // Upload playlist + every segment for this rung.
@@ -104,14 +93,14 @@ export async function runTranscode(data: TranscodeJobData): Promise<void> {
           videoId,
           label: rung.label,
           width,
-          height: rung.height,
+          height,
           bitrateKbps,
           playlistKey: hlsVariantKey(videoId, rung.label),
           fileSizeBytes: BigInt(bytes),
         },
         update: {
           width,
-          height: rung.height,
+          height,
           bitrateKbps,
           playlistKey: hlsVariantKey(videoId, rung.label),
           fileSizeBytes: BigInt(bytes),
@@ -121,7 +110,7 @@ export async function runTranscode(data: TranscodeJobData): Promise<void> {
       variants.push({
         label: rung.label,
         width,
-        height: rung.height,
+        height,
         bandwidthBps: bitrateKbps * 1000,
       });
       log.info("rung done", { label: rung.label, bytes });

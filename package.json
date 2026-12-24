@@ -9,9 +9,13 @@
     "db:generate": "pnpm --filter @vp/db generate",
     "db:migrate": "pnpm --filter @vp/db migrate",
     "db:migrate:deploy": "pnpm --filter @vp/db migrate:deploy",
-    "db:studio": "pnpm --filter @vp/db studio"
+    "db:studio": "pnpm --filter @vp/db studio",
+    "test": "tsx --test tests/*.test.ts",
+    "typecheck": "pnpm --filter @vp/web exec tsc --noEmit && pnpm --filter @vp/worker exec tsc --noEmit",
+    "set-password": "pnpm --filter @vp/worker set-password"
   },
   "devDependencies": {
+    "tsx": "^4.19.0",
     "typescript": "^5.5.4"
   }
 }

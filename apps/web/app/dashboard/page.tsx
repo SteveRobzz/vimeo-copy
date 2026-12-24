@@ -1,22 +1,21 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { prisma } from "@vp/db";
-import { getCurrentUser } from "@/lib/auth";
-import { signStreamToken } from "@/lib/stream-token";
+import { displayName, requireUser } from "@/lib/auth";
+import { streamUrl } from "@/lib/stream-token";
 import LoopHeader from "@/components/loop-header";
 import VideosPanel, { type DashVideo } from "./videos-panel";
 import ViewsChart, { type SeriesPoint } from "./views-chart";
 import { formatBytes, formatCompact, formatWatchTime } from "@/lib/format";
 
+export const metadata: Metadata = { title: "Studio" };
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-const streamUrl = (key: string, videoId: string) =>
-  `/api/stream/${key.split("/").map(encodeURIComponent).join("/")}?t=${signStreamToken(videoId)}`;
 
 const DAYS = 30;
 
 export default async function DashboardPage() {
-  const user = await getCurrentUser();
+  const user = await requireUser("/dashboard");
 
   const [rows, watchAgg, recentViews] = await Promise.all([
     prisma.video.findMany({
@@ -68,7 +67,7 @@ export default async function DashboardPage() {
 
   return (
     <div className="flex min-h-screen flex-col">
-      <LoopHeader userLabel={user.name ?? user.email} />
+      <LoopHeader userLabel={displayName(user)} />
 
       <main className="mx-auto w-full max-w-[1200px] flex-1 px-4 py-8 sm:px-8">
         <div className="flex flex-wrap items-end justify-between gap-4">
@@ -80,16 +79,16 @@ export default async function DashboardPage() {
             href="/upload"
             className="inline-flex items-center gap-2 rounded-[9px] bg-accent px-4 py-2 text-sm font-bold text-white transition hover:bg-accent-hover"
           >
-            + Upload video
+            Upload video
           </Link>
         </div>
 
         {/* KPIs */}
         <div className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <StatTile label="Total views" value={formatCompact(totalViews)} sub={`across ${videos.length} videos`} />
+          <StatTile label="Total views" value={formatCompact(totalViews)} sub={`across ${videos.length} ${videos.length === 1 ? "video" : "videos"}`} />
           <StatTile label="Watch time" value={formatWatchTime(totalWatch)} sub="all-time" />
           <StatTile label="Videos" value={String(videos.length)} sub={`${ready} ready · ${processing} processing`} />
-          <StatTile label="Storage used" value={formatBytes(totalStorage)} sub="renditions + segments" />
+          <StatTile label="Storage used" value={formatBytes(totalStorage)} sub="all quality levels" />
         </div>
 
         {/* Chart */}
@@ -113,7 +112,7 @@ export default async function DashboardPage() {
 function StatTile({ label, value, sub }: { label: string; value: string; sub: string }) {
   return (
     <div className="rounded-2xl border border-line bg-white p-4 shadow-card">
-      <p className="text-xs font-semibold uppercase tracking-wider text-ink3">{label}</p>
+      <p className="text-[13px] font-semibold text-ink3">{label}</p>
       <p className="mt-2 text-[26px] font-extrabold tracking-tight">{value}</p>
       <p className="mt-1 text-xs text-ink3">{sub}</p>
     </div>
@@ -144,7 +143,7 @@ function buildSeries(dates: Date[]): SeriesPoint[] {
     const d = startOfDay(daysAgo(i));
     out.push({
       date: d.toISOString(),
-      label: d.toLocaleDateString(undefined, { month: "short", day: "numeric" }),
+      label: d.toLocaleDateString("en-US", { month: "short", day: "numeric" }),
       views: counts.get(dayKey(d)) ?? 0,
     });
   }

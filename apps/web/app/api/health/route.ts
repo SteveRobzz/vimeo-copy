@@ -1,7 +1,16 @@
 import { NextResponse } from "next/server";
+import { prisma } from "@vp/db";
 
-// Lightweight liveness check. We deliberately do NOT hit the DB here so the
-// route works before migrations are run. A DB-backed readiness check comes later.
+export const runtime = "nodejs";
+// Without this Next.js runs the handler once at build time and serves that answer
+// forever, so the check would keep saying "ok" with the database down.
+export const dynamic = "force-dynamic";
+
 export async function GET() {
-  return NextResponse.json({ ok: true, service: "web", ts: Date.now() });
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    return NextResponse.json({ ok: true, database: "up" });
+  } catch {
+    return NextResponse.json({ ok: false, database: "down" }, { status: 503 });
+  }
 }

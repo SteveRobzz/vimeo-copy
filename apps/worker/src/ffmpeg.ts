@@ -41,7 +41,7 @@ export async function probe(inputPath: string): Promise<ProbeResult> {
     "-v",
     "error",
     "-show_entries",
-    "stream=index,codec_type,codec_name,width,height",
+    "stream=index,codec_type,codec_name,width,height:stream_side_data=rotation",
     "-show_entries",
     "format=duration",
     "-of",
@@ -55,6 +55,7 @@ export async function probe(inputPath: string): Promise<ProbeResult> {
       codec_name?: string;
       width?: number;
       height?: number;
+      side_data_list?: { rotation?: number }[];
     }[];
     format?: { duration?: string };
   };
@@ -66,24 +67,29 @@ export async function probe(inputPath: string): Promise<ProbeResult> {
     throw new Error("no decodable video stream found in source");
   }
 
+  // Phones store portrait video sideways plus a rotation flag. FFmpeg applies the
+  // flag when it encodes, so report the size people will actually see.
+  const rotation = video.side_data_list?.find((d) => d.rotation != null)?.rotation ?? 0;
+  const sideways = Math.abs(rotation) % 180 === 90;
+
   return {
     durationSeconds: Number(json.format?.duration ?? 0) || 0,
-    width: video.width,
-    height: video.height,
+    width: sideways ? video.height : video.width,
+    height: sideways ? video.width : video.height,
     codec: video.codec_name ?? "unknown",
     hasAudio,
   };
 }
 
 /**
- * Transcode one ladder rung to an HLS variant (fMPEG-TS segments + playlist).
+ * Transcode one ladder rung to an HLS variant (MPEG-TS segments + playlist).
  * Runs with cwd = the rung's output dir, writing index.m3u8 + seg_###.ts there.
- * Returns the scaled, even-numbered width ffmpeg used.
  */
 export async function transcodeRung(
   inputPath: string,
   outDir: string,
   rung: LadderRung,
+  size: { width: number; height: number },
   hasAudio: boolean
 ): Promise<void> {
   const vb = `${rung.videoBitrateKbps}k`;
@@ -94,13 +100,16 @@ export async function transcodeRung(
     "-y",
     "-i",
     inputPath,
-    // Scale to the rung height, keep aspect, force even width (x264 requires it).
     "-vf",
-    `scale=-2:${rung.height}`,
+    `scale=${size.width}:${size.height}`,
     "-c:v",
     "libx264",
     "-profile:v",
     "main",
+    // Phones record HDR in 10-bit, which the main profile can't hold and most
+    // browsers can't decode. Without this those uploads fail outright.
+    "-pix_fmt",
+    "yuv420p",
     "-preset",
     config.preset,
     "-crf",
@@ -137,17 +146,18 @@ export async function transcodeRung(
   await run(config.ffmpegPath, args, { cwd: outDir });
 }
 
-/** Grab a single-frame JPEG poster at ~10% of the duration (min 1s). */
+/** Grab a single-frame JPEG poster about 10% of the way in. */
 export async function thumbnail(
   inputPath: string,
   outPath: string,
   durationSeconds: number
 ): Promise<void> {
-  const at = Math.max(1, Math.floor(durationSeconds * 0.1));
+  // Skip the first second (often black), unless the clip is too short for that.
+  const at = Math.min(Math.max(1, durationSeconds * 0.1), durationSeconds / 2);
   await run(config.ffmpegPath, [
     "-y",
     "-ss",
-    String(at),
+    at.toFixed(2),
     "-i",
     inputPath,
     "-frames:v",

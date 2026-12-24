@@ -80,6 +80,28 @@ input[type="range"] {
   color: oklch(0.22 0.015 250) !important;
 }
 
+/* Uppy colours each file tile by type; use the site's own neutral instead. */
+.vp-uppy .uppy-Dashboard-Item-previewInnerWrap {
+  background: oklch(0.93 0.015 264) !important;
+  box-shadow: none !important;
+  border-radius: 9px !important;
+}
+.vp-uppy .uppy-Dashboard-Item-previewIcon {
+  color: var(--accent) !important;
+}
+.vp-uppy .uppy-Dashboard-Item-progress {
+  background-color: transparent !important;
+}
+.vp-uppy .uppy-StatusBar-actionBtn--done {
+  background: transparent !important;
+  color: var(--accent) !important;
+  font-weight: 700;
+}
+.vp-uppy .uppy-DashboardContent-addMore,
+.vp-uppy .uppy-DashboardContent-back {
+  color: var(--accent) !important;
+}
+
 /* Loading shimmer for skeleton/processing states. */
 .vp-shimmer {
   position: relative;

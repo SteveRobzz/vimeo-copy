@@ -58,7 +58,7 @@ export async function generateCaptions(
       return null;
     }
     log.info("captions generated", { file: vtt });
-    // Language detection output isn't parsed for the MVP; label as English.
+    // The detected language isn't read from Whisper's output, so label as English.
     return { vttPath: join(outDir, vtt), language: "en" };
   } catch (err) {
     // Keep the tail of stderr — that's where whisper reports the real cause.

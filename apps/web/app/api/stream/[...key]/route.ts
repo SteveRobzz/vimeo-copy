@@ -4,6 +4,7 @@ import { getObjectRange } from "@vp/core/storage";
 import { prisma } from "@vp/db";
 import { verifyStreamToken } from "@/lib/stream-token";
 import { getCurrentUser } from "@/lib/auth";
+import { tokenizePlaylist } from "@/lib/playlist";
 
 export const runtime = "nodejs";
 // Bytes stream from storage on every request — never cache the route itself.
@@ -24,7 +25,7 @@ const CONTENT_TYPES: Record<string, string> = {
  *   1. A valid signed stream token for this video   → allow (no DB).
  *   2. The video is PUBLIC                            → allow (open assets).
  *   3. The signed-in user owns the video             → allow (dashboard/preview).
- * Everything else is denied. Playback always carries a token (step 1), so the
+ * Everything else is denied. Private and unlisted playback always carries a token (step 1), so the
  * DB paths only run for the occasional token-less request (e.g. a thumbnail).
  */
 async function authorize(
@@ -43,7 +44,7 @@ async function authorize(
   if (video.privacy === "PUBLIC") return "ok";
 
   const user = await getCurrentUser();
-  return user.id === video.ownerId ? "ok" : "forbidden";
+  return user?.id === video.ownerId ? "ok" : "forbidden";
 }
 
 export async function GET(
@@ -64,10 +65,23 @@ export async function GET(
   if (decision === "forbidden") return new Response("Forbidden", { status: 403 });
 
   const ext = key.split(".").pop()?.toLowerCase() ?? "";
-  const range = req.headers.get("range") ?? undefined;
+  const isPlaylist = ext === "m3u8";
+  const range = isPlaylist ? undefined : req.headers.get("range") ?? undefined;
 
   try {
     const obj = await getObjectRange(key, range);
+
+    // Playlists are small text files: pass the caller's token on to the files
+    // they list, so private videos also play in Safari's built-in player.
+    const token = req.nextUrl.searchParams.get("t");
+    if (isPlaylist && token) {
+      const chunks: Buffer[] = [];
+      for await (const c of obj.body) chunks.push(Buffer.from(c));
+      const text = tokenizePlaylist(Buffer.concat(chunks).toString("utf8"), token);
+      return new Response(text, {
+        headers: { "content-type": CONTENT_TYPES.m3u8, "cache-control": "no-cache, private" },
+      });
+    }
 
     const headers = new Headers();
     headers.set("content-type", CONTENT_TYPES[ext] ?? obj.contentType ?? "application/octet-stream");
@@ -78,7 +92,7 @@ export async function GET(
     // Private/token'd responses must stay out of shared caches.
     headers.set(
       "cache-control",
-      ext === "m3u8" ? "no-cache, private" : "private, max-age=31536000, immutable"
+      isPlaylist ? "no-cache, private" : "private, max-age=31536000, immutable"
     );
 
     // Node Readable → web ReadableStream for the Response body.

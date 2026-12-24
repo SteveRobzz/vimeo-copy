@@ -18,7 +18,7 @@ export interface TranscodeJobData {
 }
 
 /** A single rung of the quality ladder. The worker skips any rung whose height
- *  exceeds the source height (never upscale). */
+ *  exceeds the source's short side (never upscale). */
 export interface LadderRung {
   label: string;
   height: number;
@@ -26,7 +26,7 @@ export interface LadderRung {
   audioBitrateKbps: number;
 }
 
-/** Default H.264 ladder. Tunable later; VMAF (stretch goal) can validate it. */
+/** Default H.264 ladder. "720p" means a 720-pixel short side. */
 export const QUALITY_LADDER: LadderRung[] = [
   { label: "360p", height: 360, videoBitrateKbps: 800, audioBitrateKbps: 96 },
   { label: "480p", height: 480, videoBitrateKbps: 1400, audioBitrateKbps: 128 },

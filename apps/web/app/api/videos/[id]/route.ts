@@ -1,20 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma, Privacy } from "@vp/db";
 import { deletePrefix, videoPrefix } from "@vp/core/storage";
-import { getCurrentUser } from "@/lib/auth";
+import { ownedVideo } from "@/lib/request";
 
 export const runtime = "nodejs";
 
 const PRIVACIES = new Set<string>(Object.values(Privacy));
-
-// Load a video the caller owns, or null. Centralizes the ownership check so a
-// user can never edit/delete someone else's video.
-async function ownedVideo(id: string) {
-  const user = await getCurrentUser();
-  const video = await prisma.video.findUnique({ where: { id } });
-  if (!video || video.ownerId !== user.id) return null;
-  return video;
-}
 
 // PATCH: update editable metadata (title, description, privacy).
 export async function PATCH(

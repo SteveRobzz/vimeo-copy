@@ -7,7 +7,6 @@ export type Track = { src: string; srclang: string; label: string; default: bool
 
 type Props = {
   videoId: string;
-  token: string; // signed stream token; appended to every playlist/segment request
   src: string; // master.m3u8 proxy URL (already tokenized)
   poster?: string;
   tracks?: Track[];
@@ -15,13 +14,22 @@ type Props = {
 
 type Level = { height: number; bitrate: number; index: number };
 
+// Seconds actually played. currentTime alone would count skipped-over parts.
+function secondsWatched(video: HTMLVideoElement): number {
+  let total = 0;
+  for (let i = 0; i < video.played.length; i++) total += video.played.end(i) - video.played.start(i);
+  return total;
+}
+
 // hls.js-backed player. Falls back to native HLS (Safari) when MSE isn't used.
 // Exposes a small quality selector driven by the master playlist's levels.
-export default function Player({ videoId, token, src, poster, tracks = [] }: Props) {
+export default function Player({ videoId, src, poster, tracks = [] }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<Hls | null>(null);
   const [levels, setLevels] = useState<Level[]>([]);
   const [current, setCurrent] = useState<number>(-1); // -1 = Auto
+  const [playing, setPlaying] = useState<number | null>(null); // height on screen now
+  const [streamReady, setStreamReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Analytics: register a view on first play, then beacon watch time on exit.
@@ -50,7 +58,7 @@ export default function Player({ videoId, token, src, poster, tracks = [] }: Pro
       if (!viewId) return;
       const payload = JSON.stringify({
         viewId,
-        watchedSeconds: video.currentTime,
+        watchedSeconds: secondsWatched(video),
       });
       navigator.sendBeacon?.(`/api/videos/${videoId}/view`, payload);
     };
@@ -77,56 +85,54 @@ export default function Player({ videoId, token, src, poster, tracks = [] }: Pro
     if (!Hls.isSupported()) {
       if (video.canPlayType("application/vnd.apple.mpegurl")) {
         video.src = src;
+        setStreamReady(true);
       } else {
-        setError("This browser can't play HLS.");
+        setError("This browser can’t play this video. Try Chrome, Edge, Firefox or Safari.");
       }
       return;
     }
 
-    // Custom loader that appends the signed token to every request hls.js makes
-    // (variant playlists + segments), since URL resolution drops the query from
-    // the master URL when following relative references.
-    const BaseLoader = Hls.DefaultConfig.loader as any;
-    class TokenLoader extends BaseLoader {
-      load(context: any, config: any, callbacks: any) {
-        if (context?.url) {
-          const u = new URL(context.url, location.origin);
-          if (!u.searchParams.has("t")) u.searchParams.set("t", token);
-          context.url = u.toString();
-        }
-        super.load(context, config, callbacks);
-      }
-    }
-
-    const hls = new Hls({
-      enableWorker: true,
-      lowLatencyMode: false,
-      loader: TokenLoader as unknown as typeof Hls.DefaultConfig.loader,
-    });
+    // The server adds the access token to every URL inside the playlists, so
+    // hls.js and Safari's own player both work without special handling here.
+    const hls = new Hls({ enableWorker: true, lowLatencyMode: false });
     hlsRef.current = hls;
+    let triedMedia = false;
+    let triedNetwork = false;
     hls.loadSource(src);
     hls.attachMedia(video);
 
     hls.on(Hls.Events.MANIFEST_PARSED, (_e, data) => {
+      setStreamReady(true);
       setLevels(
         data.levels
-          .map((l, index) => ({ height: l.height, bitrate: l.bitrate, index }))
+          .map((l, index) => ({ height: Math.min(l.width, l.height), bitrate: l.bitrate, index }))
           .sort((a, b) => b.height - a.height)
       );
     });
     hls.on(Hls.Events.LEVEL_SWITCHED, (_e, data) => {
-      // Reflect the active level only while in Auto so the badge stays truthful.
-      if (hls.autoLevelEnabled) setCurrent(-1);
+      const l = hls.levels[data.level];
+      setPlaying(l ? Math.min(l.width, l.height) : null);
     });
     hls.on(Hls.Events.ERROR, (_e, data) => {
-      if (data.fatal) setError(`Playback error: ${data.details}`);
+      if (!data.fatal) return;
+      // Try hls.js's own recovery once per kind before giving up.
+      if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !triedMedia) {
+        triedMedia = true;
+        hls.recoverMediaError();
+      } else if (data.type === Hls.ErrorTypes.NETWORK_ERROR && !triedNetwork) {
+        triedNetwork = true;
+        setTimeout(() => hls.startLoad(), 1000);
+      } else {
+        setError("Playback stopped. Reload the page to try again.");
+      }
     });
 
     return () => {
+      setStreamReady(false);
       hls.destroy();
       hlsRef.current = null;
     };
-  }, [src, token]);
+  }, [src]);
 
   function pickLevel(index: number) {
     setCurrent(index);
@@ -143,7 +149,9 @@ export default function Player({ videoId, token, src, poster, tracks = [] }: Pro
         className="aspect-video w-full bg-black"
         crossOrigin="anonymous"
       >
-        {tracks.map((t) => (
+        {/* hls.js empties any caption track that's present while it loads the
+            stream, so add ours once the stream is ready. */}
+        {streamReady && tracks.map((t) => (
           <track
             key={t.srclang}
             kind="subtitles"
@@ -158,11 +166,11 @@ export default function Player({ videoId, token, src, poster, tracks = [] }: Pro
       {/* Quality selector */}
       {levels.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 border-t border-line bg-panel px-3 py-2.5">
-          <span className="mr-1 text-[11px] font-semibold uppercase tracking-wider text-ink3">
+          <span className="mr-1 text-xs font-semibold text-ink3">
             Quality
           </span>
           <QualityBtn active={current === -1} onClick={() => pickLevel(-1)}>
-            Auto
+            {current === -1 && playing ? `Auto (${playing}p)` : "Auto"}
           </QualityBtn>
           {levels.map((l) => (
             <QualityBtn
@@ -197,6 +205,7 @@ function QualityBtn({
   return (
     <button
       onClick={onClick}
+      aria-pressed={active}
       className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
         active
           ? "bg-accent text-white"

@@ -1,24 +1,23 @@
 import { prisma } from "@vp/db";
-import { getCurrentUser } from "@/lib/auth";
-import { signStreamToken } from "@/lib/stream-token";
+import { displayName, requireUser } from "@/lib/auth";
+import { streamUrl } from "@/lib/stream-token";
 import { avatarColors, initialOf } from "@/lib/loop";
-import { formatCompact, formatDuration, formatRelativeTime } from "@/lib/format";
+import { formatDuration, formatRelativeTime, formatViews } from "@/lib/format";
+import type { Metadata } from "next";
 import LoopHeader from "@/components/loop-header";
 import VideoCard, { type CardVideo } from "@/components/video-card";
 
+export const metadata: Metadata = { title: "Your channel" };
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const streamUrl = (key: string, videoId: string) =>
-  `/api/stream/${key.split("/").map(encodeURIComponent).join("/")}?t=${signStreamToken(videoId)}`;
-
 export default async function ProfilePage() {
-  const user = await getCurrentUser();
-  const name = user.name ?? user.email;
+  const user = await requireUser("/profile");
+  const name = displayName(user);
   const av = avatarColors(name);
 
   const rows = await prisma.video.findMany({
-    where: { ownerId: user.id },
+    where: { ownerId: user.id, status: "READY" },
     orderBy: { createdAt: "desc" },
   });
 
@@ -29,7 +28,7 @@ export default async function ProfilePage() {
     channel: name,
     thumbnailUrl: v.thumbnailKey ? streamUrl(v.thumbnailKey, v.id) : null,
     durationLabel: v.durationSeconds ? formatDuration(v.durationSeconds) : undefined,
-    viewsLabel: `${formatCompact(v.viewCount)} views`,
+    viewsLabel: formatViews(v.viewCount),
     timeAgo: formatRelativeTime(v.createdAt.toISOString()),
     seed: v.id,
   }));
@@ -49,12 +48,12 @@ export default async function ProfilePage() {
           <div>
             <div className="text-[22px] font-extrabold">{name}</div>
             <div className="mt-1 text-[13.5px] text-ink3">
-              {rows.length} {rows.length === 1 ? "video" : "videos"} · {formatCompact(totalViews)} total views
+              {rows.length} {rows.length === 1 ? "video" : "videos"} · {formatViews(totalViews)}
             </div>
           </div>
         </div>
 
-        <div className="mb-4 text-[15px] font-bold">My videos</div>
+        <div className="mb-4 text-[15px] font-bold">Your videos</div>
         {cards.length > 0 ? (
           <div className="grid grid-cols-2 gap-5 md:grid-cols-3 lg:grid-cols-4">
             {cards.map((c) => (
@@ -65,7 +64,7 @@ export default async function ProfilePage() {
           <div className="py-16 text-center text-[14.5px] text-ink3">
             No uploads yet.{" "}
             <a href="/upload" className="font-bold text-accent">
-              Upload one now.
+              Upload your first video
             </a>
           </div>
         )}

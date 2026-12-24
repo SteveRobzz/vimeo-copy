@@ -7,6 +7,7 @@ import {
   ListPartsCommand,
   ListObjectsV2Command,
   GetObjectCommand,
+  HeadObjectCommand,
   PutObjectCommand,
   DeleteObjectsCommand,
 } from "@aws-sdk/client-s3";
@@ -75,7 +76,7 @@ export async function createMultipartUpload(
       ContentType: contentType,
     })
   );
-  if (!out.UploadId) throw new Error("MinIO/S3 did not return an UploadId");
+  if (!out.UploadId) throw new Error("Storage did not return an UploadId");
   return out.UploadId;
 }
 
@@ -153,6 +154,12 @@ export async function getObjectStream(key: string): Promise<Readable> {
     new GetObjectCommand({ Bucket: bucket(), Key: key })
   );
   return out.Body as Readable;
+}
+
+/** Stored size in bytes. */
+export async function objectSize(key: string): Promise<number> {
+  const out = await s3().send(new HeadObjectCommand({ Bucket: bucket(), Key: key }));
+  return out.ContentLength ?? 0;
 }
 
 export interface ObjectResponse {

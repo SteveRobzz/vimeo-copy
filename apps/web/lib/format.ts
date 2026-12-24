@@ -10,9 +10,10 @@ export function formatBytes(bytes: number): string {
 
 export function formatDuration(seconds: number | null): string {
   if (!seconds || seconds < 0) return "0:00";
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  const s = Math.round(seconds % 60);
+  const total = Math.round(seconds); // round first, or 59.6s would read "0:60"
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
   const mm = h > 0 ? String(m).padStart(2, "0") : String(m);
   return `${h > 0 ? h + ":" : ""}${mm}:${String(s).padStart(2, "0")}`;
 }
@@ -35,6 +36,10 @@ export function formatCompact(n: number): string {
   return `${(n / 1_000_000).toFixed(n % 1_000_000 === 0 ? 0 : 1)}M`;
 }
 
+export function formatViews(n: number): string {
+  return `${formatCompact(n)} ${n === 1 ? "view" : "views"}`;
+}
+
 export function formatRelativeTime(iso: string): string {
   const then = new Date(iso).getTime();
   const diff = Date.now() - then;
@@ -43,5 +48,5 @@ export function formatRelativeTime(iso: string): string {
   if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
   if (diff < day) return `${Math.floor(diff / 3_600_000)}h ago`;
   if (diff < 7 * day) return `${Math.floor(diff / day)}d ago`;
-  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }

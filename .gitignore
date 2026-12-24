@@ -15,3 +15,5 @@ packages/db/generated/
 # local media scratch (repo-root only — must NOT match app/api/uploads/, etc.)
 /tmp/
 /uploads/
+# Personal Claude Code settings
+.claude/settings.local.json
