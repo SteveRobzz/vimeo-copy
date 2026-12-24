@@ -13,7 +13,7 @@ Deploys **vimeo(copy)** on a **fully card-free** stack:
 > image is Node + FFmpeg only.
 >
 > **Free Supabase projects pause after a period without use.** Every page then shows
-> "The video library isn't responding". Open the project in the Supabase dashboard and
+> "This page couldn't load". Open the project in the Supabase dashboard and
 > press **Restore**. `/api/health` reports whether the database is reachable.
 
 Do the phases in order — each produces secrets the next one needs.

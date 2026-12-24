@@ -29,6 +29,7 @@ export default function Player({ videoId, src, poster, tracks = [] }: Props) {
   const [levels, setLevels] = useState<Level[]>([]);
   const [current, setCurrent] = useState<number>(-1); // -1 = Auto
   const [playing, setPlaying] = useState<number | null>(null); // height on screen now
+  const [streamReady, setStreamReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Analytics: register a view on first play, then beacon watch time on exit.
@@ -84,6 +85,7 @@ export default function Player({ videoId, src, poster, tracks = [] }: Props) {
     if (!Hls.isSupported()) {
       if (video.canPlayType("application/vnd.apple.mpegurl")) {
         video.src = src;
+        setStreamReady(true);
       } else {
         setError("This browser can’t play this video. Try Chrome, Edge, Firefox or Safari.");
       }
@@ -100,6 +102,7 @@ export default function Player({ videoId, src, poster, tracks = [] }: Props) {
     hls.attachMedia(video);
 
     hls.on(Hls.Events.MANIFEST_PARSED, (_e, data) => {
+      setStreamReady(true);
       setLevels(
         data.levels
           .map((l, index) => ({ height: Math.min(l.width, l.height), bitrate: l.bitrate, index }))
@@ -125,6 +128,7 @@ export default function Player({ videoId, src, poster, tracks = [] }: Props) {
     });
 
     return () => {
+      setStreamReady(false);
       hls.destroy();
       hlsRef.current = null;
     };
@@ -145,7 +149,9 @@ export default function Player({ videoId, src, poster, tracks = [] }: Props) {
         className="aspect-video w-full bg-black"
         crossOrigin="anonymous"
       >
-        {tracks.map((t) => (
+        {/* hls.js empties any caption track that's present while it loads the
+            stream, so add ours once the stream is ready. */}
+        {streamReady && tracks.map((t) => (
           <track
             key={t.srclang}
             kind="subtitles"

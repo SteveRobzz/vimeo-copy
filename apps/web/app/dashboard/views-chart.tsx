@@ -42,11 +42,11 @@ export default function ViewsChart({ data }: { data: SeriesPoint[] }) {
       `${linePath} L${points[points.length - 1]?.x ?? PAD.left},${PAD.top + plotH}` +
       ` L${points[0]?.x ?? PAD.left},${PAD.top + plotH} Z`;
 
-    const ticks = 4;
-    const yTicks = Array.from({ length: ticks + 1 }, (_, i) => {
-      const v = (maxY / ticks) * i;
-      return { v, y: y(v) };
-    });
+    // Whole-number ticks only: half a view isn't a thing.
+    const yTicks = Array.from({ length: Math.round(maxY / step) + 1 }, (_, i) => ({
+      v: step * i,
+      y: y(step * i),
+    }));
 
     return { linePath, areaPath, points, maxY, yTicks, plotW, plotH };
   }, [data, width]);
@@ -159,5 +159,5 @@ function niceStep(max: number): number {
   const pow = Math.pow(10, Math.floor(Math.log10(Math.max(1, max))));
   const norm = max / pow;
   const mult = norm <= 1 ? 0.25 : norm <= 2 ? 0.5 : norm <= 5 ? 1 : 2;
-  return Math.max(1, mult * pow);
+  return Math.max(1, Math.round(mult * pow));
 }
